@@ -25,6 +25,7 @@
  */
 
 import { spawn } from 'child_process';
+import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   compileReadyPattern,
@@ -128,6 +129,44 @@ describe('preview spawn → ready-pattern (integration)', () => {
     const re = compileReadyPattern('ready in');
     const outcome = await waitForDevServerReady(child, re, { timeoutMs: 3_000 });
     expect(outcome.kind).toBe('ready');
+  });
+
+  it('keeps stdout readiness intact when stderr interrupts its chunks', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const chunks: string[] = [];
+    const outcome = waitForDevServerReady({ exitCode: null, stdout, stderr }, /ready in/i, {
+      timeoutMs: 500,
+      onChunk: (chunk) => chunks.push(chunk),
+    });
+    stdout.write('Re');
+    stderr.write('unrelated warning\n');
+    stdout.write('ady in 1.5s\n');
+    expect((await outcome).kind).toBe('ready');
+    expect(chunks).toEqual(['Re', 'unrelated warning\n', 'ady in 1.5s\n']);
+  });
+
+  it('also detects a split readiness signal on stderr', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const outcome = waitForDevServerReady({ exitCode: null, stdout, stderr }, /ready in/i, {
+      timeoutMs: 500,
+    });
+    stderr.write('Re');
+    stdout.write('unrelated output\n');
+    stderr.write('ady in 1.5s\n');
+    expect((await outcome).kind).toBe('ready');
+  });
+
+  it('does not manufacture a ready signal by combining stdout and stderr', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const outcome = waitForDevServerReady({ exitCode: null, stdout, stderr }, /ready in/i, {
+      timeoutMs: 500,
+    });
+    stdout.write('Re');
+    stderr.write('ady in');
+    expect((await outcome).kind).toBe('timeout');
   });
 
   it('returns `exited` when the dev server crashes before printing ready', async () => {
