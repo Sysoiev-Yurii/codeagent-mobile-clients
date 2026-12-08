@@ -82,7 +82,11 @@ function mockVersions(versions: Record<string, string | null | (() => string | n
     _opts: unknown,
     cb: (err: Error | null, stdout: string, stderr: string) => void,
   ) => {
-    const key = Object.keys(versions).find((k) => bin === k || bin.endsWith(k));
+    const normalizedBin = bin.replace(/\\/g, '/');
+    const key = Object.keys(versions).find((k) => {
+      const normalizedKey = k.replace(/\\/g, '/');
+      return normalizedBin === normalizedKey || normalizedBin.endsWith(normalizedKey);
+    });
     const raw = key === undefined ? null : versions[key];
     const v = typeof raw === 'function' ? raw() : raw;
     if (v === null) cb(new Error('spawn ENOEXEC'), '', '');

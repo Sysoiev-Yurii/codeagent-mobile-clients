@@ -31,11 +31,10 @@ env:
 
 jobs:
   # Resolves the cross-OS test matrix by event. PRs get Linux-only (fast, cheap
-  # signal on every push); merges to main + the nightly cron + manual dispatch get
+  # signal on every push); merges to main + the weekly cron + manual dispatch get
   # the full macOS/Windows coverage. macOS runners bill 10× Linux and Windows 2×,
   # so keeping them off every-PR iteration is the single biggest CI-cost lever.
-  # macOS/Windows run Node 20 only — their OS-specific steps all gate on Node 20,
-  # so a Node-22 cell there would just burn minutes.
+  # All cells use Node 22, the minimum supported by codeam-cli.
   matrix-setup:
     name: Resolve cross-OS matrix
     runs-on: ubuntu-latest
@@ -49,10 +48,10 @@ jobs:
           # label when a PR touches Windows/macOS-specific paths or fixes a
           # cross-OS failure, so it is proven BEFORE it lands on main.
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ contains(github.event.pull_request.labels.*.name, 'cross-os') }}" != "true" ]; then
-            echo 'cli=[{"os":"ubuntu-latest","node":"20"},{"os":"ubuntu-latest","node":"22"}]' >> "$GITHUB_OUTPUT"
+            echo 'cli=[{"os":"ubuntu-latest","node":"22"}]' >> "$GITHUB_OUTPUT"
             echo 'vsc=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
           else
-            echo 'cli=[{"os":"ubuntu-latest","node":"20"},{"os":"ubuntu-latest","node":"22"},{"os":"macos-latest","node":"20"},{"os":"windows-latest","node":"20"}]' >> "$GITHUB_OUTPUT"
+            echo 'cli=[{"os":"ubuntu-latest","node":"22"},{"os":"macos-latest","node":"22"},{"os":"windows-latest","node":"22"}]' >> "$GITHUB_OUTPUT"
             echo 'vsc=["ubuntu-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
           fi
 
@@ -75,7 +74,7 @@ jobs:
   # knip.json (surfaced in the log, non-failing) — a deliberate ratchet:
   # the pre-existing backlog of intentionally-exported test/DI seams and
   # a couple of unused deps is triaged over time, then bumped to `error`.
-  # One cheap Linux/Node-20 job — no matrix (dead-code analysis is
+  # One cheap Linux/Node-22 job — no matrix (dead-code analysis is
   # platform-independent).
   knip:
     name: Dead-code check (knip)
@@ -85,7 +84,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
       - name: Install workspaces
@@ -100,12 +99,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # Matrix resolved by `matrix-setup`: PRs run Linux × Node 20/22 only;
-      # main-push + nightly + manual add macOS/Windows on Node 20. macOS covers
-      # the darwin code paths (Keychain probes, /opt/homebrew PATH augment,
-      # Python helper); Node 18 was dropped when vitest 4 / rolldown adopted a
-      # node:util.styleText API absent on 18 (the published CLI still boots on
-      # `engines.node >=18`; only the test runner needs 20+).
+      # Matrix resolved by matrix-setup: PRs run Linux on Node 22; full
+      # cross-OS runs also cover macOS and Windows on the same supported runtime.
       matrix:
         include: ${{ fromJSON(needs.matrix-setup.outputs.cli) }}
     steps:
@@ -161,29 +156,29 @@ jobs:
       # encenderlo por `postMessage` cross-origin, y que un clic devuelve el
       # elemento con su caja real medida por el navegador.
       #
-      # Una sola celda (Linux + Node 20): descarga un Chromium, y el
+      # Una sola celda (Linux + Node 22): descarga un Chromium, y el
       # comportamiento que se prueba es del motor, no del sistema operativo.
       # Fuera de `npm test` a propósito, para no obligar a bajar navegadores en
       # cada instalación de quien solo quiere correr los unitarios.
       - name: CLI Preview inspector E2E (navegador real)
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         working-directory: apps/cli
         run: |
           npx playwright install --with-deps chromium
           npm run e2e
 
       # Self-hosted host-agent REAL Docker integration test (Phase 3
-      # acceptance gate). Boots a Node-20 container running the built
+      # acceptance gate). Boots a Node-22 container running the built
       # `codeam host-agent` against an in-test stub backend and asserts the
       # real process tree: enroll → control channel → deploy → spawned
       # pair-auto child reaches the stub. GitHub-hosted ubuntu runners ship
-      # a working Docker daemon, so we gate it to Linux + Node 20 (one cell)
+      # a working Docker daemon, so we gate it to Linux + Node 22 (one cell)
       # to avoid rebuilding the image 6×. DOCKER_E2E=1 flips it on; on every
       # other OS / Node cell the suite self-skips (the spec probes
       # `docker info` and skips cleanly when Docker is absent — the default
       # `npm run test` step above never depends on Docker).
       - name: CLI Docker E2E (self-hosted host-agent)
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         working-directory: apps/cli
         env:
           DOCKER_E2E: '1'
@@ -200,7 +195,7 @@ jobs:
       # CapDrop=ALL, no-new-privileges, memory/cpu/pids caps, fleet-net, the
       # com.codeagent.* labels); the entrypoint redeems against the in-test
       # stub backend; then stop/start/delete(removeVolume) round-trips.
-      # Gated to Linux + Node 20 (Docker-capable, one cell); RUN_FLEET_INT=1
+      # Gated to Linux + Node 22 (Docker-capable, one cell); RUN_FLEET_INT=1
       # flips it on, every other cell self-skips cleanly. Layer-caches the
       # box image build across runs (keyed on the Dockerfile hash), like
       # the fleet step's own cache key.
@@ -213,7 +208,7 @@ jobs:
       # audit in packages/shared guards the pin; this guards what it SERVES.
       # One cell (network + npx download); RUN_MCP_INT=1 flips it on.
       - name: CLI pinned MCP servers serve their tools (real npx, tools/list)
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         working-directory: apps/cli
         env:
           RUN_MCP_INT: '1'
@@ -226,14 +221,14 @@ jobs:
       # degrades instead of failing. Needs the built CLI (dist/), which the
       # earlier build step produced.
       - name: CLI tool router end-to-end (real router, real shims, real MCP servers)
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         working-directory: apps/cli
         env:
           RUN_MCP_INT: '1'
         run: npx vitest run integration/mcp-router --reporter=verbose
 
       - name: CLI fleet box Docker integration test (create/inspect/lifecycle)
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         # The image build runs `npm install -g codeam-cli` and has no timeout of
         # its own: on 2026-09-03 a slow npm registry wedged this step for over an
         # hour (the job limit is 6 h). Normal duration is ~10 min; fail fast.
@@ -274,7 +269,7 @@ jobs:
       # same binary `bundledClaudeBinDir()` resolves on a self-hosted box, and
       # it moves only when `@agentclientprotocol/claude-agent-acp` is bumped.
       - name: Provision the house agent (pinned claude binary on PATH)
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         run: |
           set -euo pipefail
           BIN=$(find "$GITHUB_WORKSPACE" -type f \
@@ -322,7 +317,7 @@ jobs:
       # availability is reduced to a step OUTPUT here and branched on below.
       - name: Is the house-agent credential available?
         id: house_secret
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '20'
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
         env:
           HOUSE_AGENT_TOKEN: ${{ secrets.MINIMAX_API_KEY }}
         run: |
@@ -335,7 +330,7 @@ jobs:
 
       - name: CLI session-baton local integration test (real claude, house agent)
         if: >-
-          matrix.os == 'ubuntu-latest' && matrix.node == '20'
+          matrix.os == 'ubuntu-latest' && matrix.node == '22'
           && steps.house_secret.outputs.available == 'true'
         working-directory: apps/cli
         env:
@@ -355,7 +350,7 @@ jobs:
 
       - name: Session-baton gate NOT run (no house-agent secret)
         if: >-
-          matrix.os == 'ubuntu-latest' && matrix.node == '20'
+          matrix.os == 'ubuntu-latest' && matrix.node == '22'
           && steps.house_secret.outputs.available != 'true'
         run: |
           echo "::warning::Session-baton real gate did NOT run — MINIMAX_API_KEY is" \
@@ -383,10 +378,10 @@ jobs:
       # macOS-only: pack + global install + --help. Catches the
       # bin-shim + postinstall + node-pty prebuild combo we'd
       # otherwise only discover when users `npm i -g` on a fresh
-      # macOS box. Runs on Node 20 only — the other matrix cells
+      # macOS box. Runs on Node 22 only — the other matrix cells
       # already verify the typecheck/test surface on this OS.
       - name: macOS install-and-help smoke
-        if: matrix.os == 'macos-latest' && matrix.node == '20'
+        if: matrix.os == 'macos-latest' && matrix.node == '22'
         working-directory: apps/cli
         run: |
           npm pack
@@ -405,7 +400,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install workspaces
@@ -445,7 +440,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install workspaces

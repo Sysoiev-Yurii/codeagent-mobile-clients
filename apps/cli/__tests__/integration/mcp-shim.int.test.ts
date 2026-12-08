@@ -2,7 +2,7 @@
  * `codeam mcp-run` shim — REAL Docker integration test.
  *
  * This is NOT a unit test. It proves the integration-MCP shim end-to-end
- * INSIDE a real Docker container (Python 3.12 + uv + Node 20), against the
+ * INSIDE a real Docker container (Python 3.12 + uv + Node 22), against the
  * REAL, pinned mcp-atlassian — only the CodeAgent backend is faked:
  *
  *   • fake broker (node http server inside the container) answers

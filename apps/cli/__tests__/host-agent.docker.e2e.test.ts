@@ -6,7 +6,7 @@
  *   ("Testing → Real Docker integration test" — the explicit acceptance gate)
  *
  * This is NOT a unit test. It simulates the USER'S BOX with a real Docker
- * container (Node 20 + the built `codeam-cli`) and runs the real scenario as
+ * container (Node 22 + the built `codeam-cli`) and runs the real scenario as
  * a real PROCESS TREE — not mocks:
  *
  *   enroll → control channel connects → deploy command received →
@@ -209,7 +209,7 @@ suite('host-agent — real Docker integration (Phase 3 acceptance gate)', () => 
         '-e',
         'CODEAM_HOST_SELF_UPDATE_MS=0',
         // Make sure NODE_ENV is not "test" inside the container — otherwise
-        // the relay would skip SSE. (node:20-slim leaves it unset; assert it.)
+        // the relay would skip SSE. (node:22-slim leaves it unset; assert it.)
         '-e',
         'NODE_ENV=production',
         IMAGE_TAG,

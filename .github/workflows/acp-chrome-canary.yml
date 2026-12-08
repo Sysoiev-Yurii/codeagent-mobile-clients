@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
       - name: Install workspaces
         run: npm ci
       - name: Run canary against the PINNED adapter (must stay clean)

@@ -4,7 +4,7 @@
 #   docs/superpowers/specs/2026-06-17-self-hosted-execution-plane-design.md
 #   ("Testing → Real Docker integration test")
 #
-# Simulates the USER'S BOX: a minimal Linux container with Node 20 + the
+# Simulates the USER'S BOX: a minimal Linux container with Node 22 + the
 # real, built `codeam-cli` installed globally. The container runs the real
 # `codeam host-agent` supervisor as PID-equivalent entrypoint; it enrolls
 # against the in-test stub backend, opens the control channel, receives a
@@ -22,7 +22,7 @@
 # points at an absolute path so the clone path is not exercised, but git is
 # cheap and keeps the image honest about a real box).
 
-FROM node:20-slim
+FROM node:22-slim
 
 # git: prepareWorkspace clones repo refs (the test uses an absolute path, so
 # this is belt-and-suspenders for a faithful "real box"). ca-certificates so
