@@ -3,7 +3,7 @@
 # Test of record: apps/cli/__tests__/integration/mcp-shim.int.test.ts
 #
 # Simulates a DEPLOYED BOX running an integration MCP server: Python 3.12
-# (uv/uvx + the real, pinned mcp-atlassian) + Node 20 + the real, built
+# (uv/uvx + the real, pinned mcp-atlassian) + Node 22 + the real, built
 # codeam-cli. The test drives `codeam mcp-run jira` end-to-end INSIDE this
 # container: fake broker → token → uvx mcp-atlassian==<pin> → JSON-RPC over
 # stdio → expiry-driven child restart → post-restart traffic.
@@ -31,7 +31,7 @@
 
 FROM python:3.12-slim
 
-# ── System deps: Node 20 (NodeSource) + procps (`ps` for the argv assertion) ──
+# ── System deps: Node 22 (NodeSource) + procps (`ps` for the argv assertion) ──
 RUN set -e; \
     for attempt in 1 2 3; do \
       echo "==> apt-get update + install attempt $attempt"; \
@@ -40,7 +40,7 @@ RUN set -e; \
       && echo "==> apt-get install succeeded" && break; \
       [ "$attempt" -lt 3 ] && echo "==> retrying in 5s..." && sleep 5; \
     done; \
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 

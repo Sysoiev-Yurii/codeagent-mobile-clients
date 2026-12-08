@@ -6,7 +6,7 @@
 # (fleet-1, 2026-08-14) was found on, so the gate can never be vacuous:
 #
 #  • Base + system deps MIRROR apps/box/Dockerfile (the production fleet image):
-#    node 20 + git + ca-certificates + curl + unzip + xz-utils + python3 +
+#    node 22 + git + ca-certificates + curl + unzip + xz-utils + python3 +
 #    procps. Each is load-bearing for at least one agent installer —
 #    coderabbit's install.sh hard-requires unzip AND git and aborts before
 #    downloading anything when either is missing.
@@ -24,7 +24,7 @@
 # The image is built by the test (or reused via AGENT_INSTALL_IMAGE_TAG) and is
 # never pushed to a registry. Build context = apps/cli/__tests__/docker/.
 
-FROM node:20-slim
+FROM node:22-slim
 
 # Retry loop guards transient apt mirror hiccups (same pattern as
 # mcp-shim.Dockerfile).

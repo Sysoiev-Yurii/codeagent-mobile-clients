@@ -96,8 +96,9 @@ export async function spawnAndCapture(
       opts.onStderr?.(chunk.toString('utf8'));
     });
 
+    let exited = false;
     const timer = setTimeout(() => {
-      killQuiet(child, 'SIGKILL');
+      if (!exited) killQuiet(child, 'SIGKILL');
       settle(null);
     }, timeoutMs);
     timer.unref();
@@ -107,9 +108,16 @@ export async function spawnAndCapture(
       activeChildren.delete(child);
       settle(null);
     });
-    child.on('exit', (code) => {
+    child.on('exit', () => {
+      exited = true;
+      activeChildren.delete(child);
+    });
+    // Exit may precede the final stdout/stderr chunks. Keep the deadline
+    // active until close, which is emitted after the streams have closed.
+    child.on('close', (code) => {
       clearTimeout(timer);
       activeChildren.delete(child);
+      if (settled) return;
       if (code !== 0) {
         const failedOut = stdout.trim();
         if (failedOut) opts.onFailedOutput?.(failedOut);
