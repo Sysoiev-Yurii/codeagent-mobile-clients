@@ -143,7 +143,7 @@ export interface ChildProcessWithIO {
  * of throwing so the caller can map each terminal state to the
  * right `preview_error` payload without a try/catch.
  *
- * Slides a 32 KB window over recent output so a ready signal split
+ * Slides a separate 32 KB window over each output stream so a ready signal split
  * across multiple `data` chunks ("Read" + "y in 1.5s") still
  * matches. Cap keeps memory bounded; the real ready line always
  * lands within the first few seconds of output, well under it.
@@ -201,19 +201,20 @@ export async function waitForDevServerReady(
 ): Promise<ReadyOutcome> {
   let readyMatched = false;
   const READY_BUFFER_MAX = 32_768;
-  let readyBuffer = '';
-  const consume = (chunk: Buffer): void => {
-    const s = chunk.toString();
-    opts.onChunk?.(s);
-    if (readyMatched) return;
-    readyBuffer += s;
-    if (readyBuffer.length > READY_BUFFER_MAX) {
-      readyBuffer = readyBuffer.slice(-READY_BUFFER_MAX);
-    }
-    if (readyRe.test(readyBuffer)) readyMatched = true;
+  // stdout and stderr are independent streams: interleaving warnings must
+  // neither break a split ready line nor synthesize one across streams.
+  const createConsumer = () => {
+    let readyBuffer = '';
+    return (chunk: Buffer): void => {
+      const s = chunk.toString();
+      opts.onChunk?.(s);
+      if (readyMatched) return;
+      readyBuffer = (readyBuffer + s).slice(-READY_BUFFER_MAX);
+      if (readyRe.test(readyBuffer)) readyMatched = true;
+    };
   };
-  devServer.stdout?.on('data', consume);
-  devServer.stderr?.on('data', consume);
+  devServer.stdout?.on('data', createConsumer());
+  devServer.stderr?.on('data', createConsumer());
 
   // Guard against overlapping probe calls when one connect attempt
   // outlasts the 250 ms poll tick.
