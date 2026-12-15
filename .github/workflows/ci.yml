@@ -497,8 +497,8 @@ jobs:
 
   # ── CI results → Discord #ci_notifications ───────────────────────────────
   # Posts a per-job summary of this run. Always for main pushes / the weekly
-  # cross-OS run / manual dispatch; for PRs only when something failed (so a
-  # green PR stays quiet). Reads the run's jobs via the API so matrix cells
+  # cross-OS run / manual dispatch; for PRs only on failed or incomplete runs.
+  # Reads the run's jobs via the API so matrix cells
   # (ubuntu/macos/windows) show individually, not as one aggregate result.
   # Owner request 2026-08-19; webhook secret DISCORD_RELEASE_WEBHOOK (shared
   # with release.yml). Missing secret → warning only, never a red job.
@@ -526,29 +526,38 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           set -uo pipefail
-          JOBS=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
-                 --jq '.jobs[] | select(.name != "CI results → Discord") | [.name, (.conclusion // .status)] | @tsv')
-          FAILED=0; CANCELLED=0; LINES=""
+          if ! JOBS=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+                      --jq '.jobs[] | select(.name != "CI results → Discord") | [.name, (.conclusion // .status)] | @tsv'); then
+            echo "::error::Could not read CI job results."
+            exit 1
+          fi
+          if [ -z "$JOBS" ]; then
+            echo "::error::No CI job results to report."
+            exit 1
+          fi
+          FAILED=0; INCOMPLETE=0; LINES=""
           while IFS=$'\t' read -r NAME RES; do
             [ -z "$NAME" ] && continue
             case "$RES" in
-              success)   ICON="✅";;
-              skipped)   ICON="⏭️";;
-              cancelled) ICON="⚪"; CANCELLED=1;;
-              failure)   ICON="❌"; FAILED=1;;
-              *)         ICON="❔";;
+              success)                            ICON="✅";;
+              skipped)                            ICON="⏭️";;
+              cancelled)                          ICON="🚫"; INCOMPLETE=1;;
+              failure|timed_out|startup_failure)  ICON="❌"; FAILED=1;;
+              *)                                  ICON="❔"; INCOMPLETE=1;;
             esac
             LINES="$LINES"$'\n'"$ICON $NAME"
           done <<< "$JOBS"
-          if [ "$CANCELLED" = "1" ]; then
-            echo "Run was superseded/cancelled — the replacing run will report."
-            exit 0
-          fi
-          if [ "$EVENT" = "pull_request" ] && [ "$FAILED" = "0" ]; then
+          # A cancelled job does not prove that another run replaced this one.
+          if [ "$FAILED" = "1" ]; then
+            HEAD="❌ **CI FAILED**"
+          elif [ "$INCOMPLETE" = "1" ]; then
+            HEAD="⚠️ **CI incomplete**"
+          elif [ "$EVENT" = "pull_request" ]; then
             echo "PR run is green — staying quiet."
             exit 0
+          else
+            HEAD="✅ **CI passed**"
           fi
-          if [ "$FAILED" = "1" ]; then HEAD="❌ **CI FAILED**"; else HEAD="✅ **CI passed**"; fi
           case "$EVENT" in
             pull_request) CTX="PR #$PR_NUM — $PR_TITLE";;
             schedule)     CTX="weekly cross-OS run on $REF";;
