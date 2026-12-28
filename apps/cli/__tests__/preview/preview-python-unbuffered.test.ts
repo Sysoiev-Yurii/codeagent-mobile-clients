@@ -11,6 +11,7 @@
  * banner, well inside the readiness window.
  */
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -67,6 +68,7 @@ afterEach(async () => {
 describe.skipIf(!hasPython3())('static site served by python3 -m http.server', () => {
   it('is ready from its "Serving HTTP on" banner, not after the 120 s timeout', async () => {
     const port = await freePort();
+    const stop = vi.spyOn(preview, 'killProcessTree');
     const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
     const startedAt = Date.now();
     await runPreviewStart({
@@ -84,11 +86,19 @@ describe.skipIf(!hasPython3())('static site served by python3 -m http.server', (
         events.push({ type, payload })) as never,
     });
 
+    const elapsed = Date.now() - startedAt;
+    // Tunnel failure bypasses activePreviews. Windows can lock the cwd until Python exits.
+    const server = stop.mock.calls[0]?.[0];
+    if (server && server.exitCode === null && server.signalCode === null) {
+      await once(server, 'exit', { signal: AbortSignal.timeout(5_000) });
+    }
+
     const error = events.find((e) => e.type.endsWith('preview_error'))?.payload;
     expect(error?.stage).not.toBe('ready_timeout');
     expect(events.some((e) => e.payload.step === 'READY_DETECTED')).toBe(true);
     // The pipeline only stopped at the (absent) tunnel.
     expect(error).toMatchObject({ stage: 'tunnel' });
-    expect(Date.now() - startedAt).toBeLessThan(20_000);
+    expect(elapsed).toBeLessThan(20_000);
+    expect(stop).toHaveBeenCalledWith(expect.anything(), 'SIGTERM');
   }, 30_000);
 });
